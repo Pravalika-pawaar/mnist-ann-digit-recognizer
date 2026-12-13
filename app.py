@@ -28,18 +28,134 @@ except Exception as e:
     st.stop()
 
 
-# 3. Application heading
+# 3. Preprocess drawing
+def preprocess_digit(canvas_data):
+
+    # Convert canvas data into PIL image
+    image = Image.fromarray(
+        canvas_data.astype("uint8")
+    ).convert("RGBA")
+
+    # Extract white drawing from transparent/black background
+    red, green, blue, alpha = image.split()
+
+    # Convert to grayscale
+    image = Image.merge(
+        "RGB",
+        (red, green, blue)
+    ).convert("L")
+
+    # Remove very faint background pixels
+    image = image.point(
+        lambda pixel: pixel if pixel > 30 else 0
+    )
+
+    # Find digit boundaries
+    bounding_box = image.getbbox()
+
+    if bounding_box is None:
+        return None
+
+    # Crop digit
+    image = image.crop(bounding_box)
+
+    # Resize to fit within 20x20
+    image.thumbnail(
+        (20, 20),
+        Image.Resampling.LANCZOS
+    )
+
+    # Create 28x28 black image
+    final_image = Image.new(
+        "L",
+        (28, 28),
+        0
+    )
+
+    # Place resized digit approximately at centre
+    x_position = (28 - image.width) // 2
+    y_position = (28 - image.height) // 2
+
+    final_image.paste(
+        image,
+        (x_position, y_position)
+    )
+
+    # Convert image into NumPy array
+    image_array = np.array(
+        final_image,
+        dtype=np.float32
+    )
+
+    # Calculate centre of mass
+    total_mass = np.sum(image_array)
+
+    if total_mass > 0:
+
+        rows, columns = np.indices(
+            image_array.shape
+        )
+
+        center_x = np.sum(
+            columns * image_array
+        ) / total_mass
+
+        center_y = np.sum(
+            rows * image_array
+        ) / total_mass
+
+        # Shift centre of mass towards (13.5, 13.5)
+        shift_x = int(round(13.5 - center_x))
+        shift_y = int(round(13.5 - center_y))
+
+        # Translate image without wrapping pixels
+        shifted = np.zeros_like(image_array)
+
+        source_x1 = max(0, -shift_x)
+        source_x2 = min(28, 28 - shift_x)
+
+        source_y1 = max(0, -shift_y)
+        source_y2 = min(28, 28 - shift_y)
+
+        target_x1 = max(0, shift_x)
+        target_x2 = min(28, 28 + shift_x)
+
+        target_y1 = max(0, shift_y)
+        target_y2 = min(28, 28 + shift_y)
+
+        shifted[
+            target_y1:target_y2,
+            target_x1:target_x2
+        ] = image_array[
+            source_y1:source_y2,
+            source_x1:source_x2
+        ]
+
+        image_array = shifted
+
+    # Normalize pixel values
+    image_array = image_array / 255.0
+
+    # Flatten image
+    image_array = image_array.reshape(1, 784)
+
+    return image_array, Image.fromarray(
+        (image_array.reshape(28, 28) * 255).astype("uint8")
+    )
+
+
+# 4. Application heading
 st.title("✍️ Handwritten Digit Recognizer")
 
 st.write(
     "Draw a digit between 0 and 9 "
-    "and let our ANN recognise it!"
+    "and let our Artificial Neural Network recognise it!"
 )
 
 st.divider()
 
 
-# 4. Create drawing canvas
+# 5. Create drawing canvas
 if "canvas_key" not in st.session_state:
     st.session_state.canvas_key = 0
 
@@ -72,13 +188,13 @@ with col1:
     )
 
 
-# 5. Clear canvas
+# 6. Clear canvas
 if clear_button:
     st.session_state.canvas_key += 1
     st.rerun()
 
 
-# 6. Make prediction
+# 7. Prediction
 if predict_button:
 
     if canvas_result.image_data is None:
@@ -87,75 +203,40 @@ if predict_button:
 
     else:
 
-        # Convert canvas into a PIL image
-        image = Image.fromarray(
-            canvas_result.image_data.astype("uint8")
+        result = preprocess_digit(
+            canvas_result.image_data
         )
 
-        # Convert to grayscale
-        image = image.convert("L")
+        if result is None:
 
-        # Find the handwritten digit
-        image = image.point(
-            lambda pixel: 255 if pixel > 30 else 0
-        )
-
-        bounding_box = image.getbbox()
-
-        if bounding_box is None:
-
-            st.warning("Please draw a digit before predicting!")
+            st.warning("Please draw a digit first!")
 
         else:
 
-            # Crop the digit
-            image = image.crop(bounding_box)
+            image_array, processed_image = result
 
-            # Resize proportionally to fit within 20x20
-            image.thumbnail(
-                (20, 20),
-                Image.Resampling.LANCZOS
-            )
-
-            # Create a 28x28 black image
-            final_image = Image.new(
-                "L",
-                (28, 28),
-                0
-            )
-
-            # Place digit at the centre
-            x_position = (28 - image.width) // 2
-            y_position = (28 - image.height) // 2
-
-            final_image.paste(
-                image,
-                (x_position, y_position)
-            )
-
-            # Convert image into NumPy array
-            image_array = np.array(final_image)
-
-            # Normalize pixel values
-            image_array = image_array / 255.0
-
-            # Flatten image
-            image_array = image_array.reshape(1, 784)
-
-            # ANN prediction
             prediction = model.predict(
                 image_array,
                 verbose=0
+            )[0]
+
+            predicted_digit = int(
+                np.argmax(prediction)
             )
 
-            # Find predicted digit
-            predicted_digit = np.argmax(prediction)
+            confidence = float(
+                np.max(prediction) * 100
+            )
 
-            # Calculate confidence
-            confidence = np.max(prediction) * 100
-
-            # 7. Display results
             with col2:
+
+                st.subheader("Processed Image")
+
+                st.image(
+                    processed_image,
+                    caption="28 × 28 image sent to ANN",
+                    width=180
+                )
 
                 st.subheader("Recognition Result")
 
@@ -171,12 +252,14 @@ if predict_button:
                 st.subheader("Prediction Probabilities")
 
                 st.bar_chart(
-                    prediction[0]
+                    {
+                        "Probability": prediction
+                    }
                 )
 
                 st.write(
-                    "The ANN compares the probabilities "
-                    "of all 10 possible digits."
+                    "The ANN calculates probabilities "
+                    "for all ten possible digits."
                 )
 
 
