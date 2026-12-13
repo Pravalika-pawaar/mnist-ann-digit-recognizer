@@ -1,4 +1,13 @@
 # Handwritten Digit Recognition using ANN
+# MNIST Handwritten Digit Recognizer using ANN
+
+ **Live Demo:** [Try the MNIST Digit Recognizer](https://mnist-ann-digit-recognizer-ammqtpnqu98cqnvursl7za.streamlit.app/)
+
+An interactive handwritten digit recognition application built using an Artificial Neural Network (ANN), TensorFlow, and Streamlit.
+
+Draw any digit from 0–9 and let the trained neural network predict it!
+
+
 
 ## Project Overview
 This project is a Handwritten Digit Recognition System built using an Artificial Neural Network (ANN).
